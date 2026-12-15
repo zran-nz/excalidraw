@@ -185,6 +185,7 @@ import Scene from "../scene/Scene";
 import { RenderConfig, ScrollBars } from "../scene/types";
 import { getStateForZoom } from "../scene/zoom";
 import { findShapeByKey, SHAPES } from "../shapes";
+import { ClasscipeDotGrid } from "./ClasscipeTools";
 import {
   AppClassProperties,
   AppProps,
@@ -328,6 +329,59 @@ let tappedTwiceTimer = 0;
 let cursorX = 0;
 let cursorY = 0;
 let isHoldingSpace: boolean = false;
+
+/**
+ * Classcipe: scroll the nearest scrollable element around the whiteboard iframe
+ * (walking up through nested same-origin iframes). Returns false when there is no
+ * reachable parent page (not in an iframe, or a cross-origin parent).
+ */
+const forwardWheelToParentPage = (deltaX: number, deltaY: number): boolean => {
+  let frame: Element | null = null;
+  try {
+    frame = window.frameElement;
+  } catch (error: any) {
+    return false;
+  }
+  while (frame) {
+    const doc = frame.ownerDocument;
+    const win = doc.defaultView;
+    if (!win) {
+      return false;
+    }
+    for (
+      let el = frame.parentElement;
+      el && el !== doc.body && el !== doc.documentElement;
+      el = el.parentElement
+    ) {
+      const style = win.getComputedStyle(el);
+      const canY =
+        /(auto|scroll|overlay)/.test(style.overflowY) &&
+        el.scrollHeight > el.clientHeight + 1;
+      const canX =
+        /(auto|scroll|overlay)/.test(style.overflowX) &&
+        el.scrollWidth > el.clientWidth + 1;
+      if ((deltaY && canY) || (deltaX && canX)) {
+        el.scrollBy(deltaX, deltaY);
+        return true;
+      }
+    }
+    const root = doc.scrollingElement;
+    if (
+      root &&
+      (root.scrollHeight > root.clientHeight + 1 ||
+        root.scrollWidth > root.clientWidth + 1)
+    ) {
+      win.scrollBy(deltaX, deltaY);
+      return true;
+    }
+    try {
+      frame = win.frameElement;
+    } catch (error: any) {
+      return false;
+    }
+  }
+  return false;
+};
 let isPanning: boolean = false;
 let isDraggingScrollBar: boolean = false;
 let currentScrollBars: ScrollBars = { horizontal: null, vertical: null };
@@ -542,6 +596,7 @@ class App extends React.Component<AppProps, AppState> {
         className={clsx("excalidraw excalidraw-container", {
           "excalidraw--view-mode": this.state.viewModeEnabled,
           "excalidraw--mobile": this.device.isMobile,
+          "classcipe-readonly": this.state.classcipeReadOnly,
         })}
         ref={this.excalidrawContainerRef}
         onDrop={this.handleAppOnDrop}
@@ -599,6 +654,9 @@ class App extends React.Component<AppProps, AppState> {
                   >
                     {this.props.children}
                   </LayerUI>
+                  <ClasscipeDotGrid
+                    viewBackgroundColor={this.state.viewBackgroundColor}
+                  />
                   <div className="excalidraw-textEditorContainer" />
                   <div className="excalidraw-contextMenuContainer" />
                   {selectedElement.length === 1 &&
@@ -1125,6 +1183,22 @@ class App extends React.Component<AppProps, AppState> {
   }
 
   componentDidUpdate(prevProps: AppProps, prevState: AppState) {
+    // Classcipe: picking a drawing tool (e.g. by keyboard) leaves the hand mode
+    if (
+      this.state.classcipePanMode &&
+      prevState.activeTool.type !== this.state.activeTool.type &&
+      this.state.activeTool.type !== "selection"
+    ) {
+      this.setState({ classcipePanMode: false });
+    }
+    if (prevState.classcipePanMode !== this.state.classcipePanMode) {
+      if (this.state.classcipePanMode) {
+        setCursor(this.canvas, CURSOR_TYPE.GRAB);
+      } else {
+        setCursorForShape(this.canvas, this.state);
+      }
+    }
+
     if (
       !this.state.showWelcomeScreen &&
       !this.scene.getElementsIncludingDeleted().length
@@ -1476,6 +1550,10 @@ class App extends React.Component<AppProps, AppState> {
 
   public pasteFromClipboard = withBatchedUpdates(
     async (event: ClipboardEvent | null) => {
+      // Classcipe: no pasting into a watch-only board
+      if (this.state.classcipeReadOnly) {
+        return;
+      }
       const isPlainPaste = !!(IS_PLAIN_PASTE && event);
 
       // #686
@@ -1938,6 +2016,11 @@ class App extends React.Component<AppProps, AppState> {
 
   private onKeyDown = withBatchedUpdates(
     (event: React.KeyboardEvent | KeyboardEvent) => {
+      // Classcipe: watch-only board — no shortcuts at all
+      if (this.state.classcipeReadOnly) {
+        event.preventDefault();
+        return;
+      }
       // normalize `event.key` when CapsLock is pressed #2372
 
       if (
@@ -2005,6 +2088,18 @@ class App extends React.Component<AppProps, AppState> {
         event[KEYS.CTRL_OR_CMD]
       ) {
         this.setState({ openDialog: "imageExport" });
+        return;
+      }
+
+      // Classcipe: the board's zoom is fixed — no Ctrl/Cmd +, -, 0 zooming
+      if (
+        event[KEYS.CTRL_OR_CMD] &&
+        (event.code === CODES.MINUS ||
+          event.code === CODES.EQUAL ||
+          event.code === CODES.ZERO ||
+          event.key === "+")
+      ) {
+        event.preventDefault();
         return;
       }
 
@@ -2123,12 +2218,15 @@ class App extends React.Component<AppProps, AppState> {
           }
           this.setActiveTool({ type: shape });
           event.stopPropagation();
-        } else if (event.key === KEYS.Q) {
-          this.toggleLock("keyboard");
-          event.stopPropagation();
         }
+        // Classcipe: no Q shortcut — the tool lock button is not offered
       }
-      if (event.key === KEYS.SPACE && gesture.pointers.size === 0) {
+      // Classcipe: space-drag only moves the board while the hand button is on
+      if (
+        event.key === KEYS.SPACE &&
+        gesture.pointers.size === 0 &&
+        this.state.classcipePanMode
+      ) {
         isHoldingSpace = true;
         setCursor(this.canvas, CURSOR_TYPE.GRAB);
         event.preventDefault();
@@ -2835,7 +2933,9 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const initialScale = gesture.initialScale;
+    // Classcipe: two-finger pan only while the hand button is on, and never zoom
     if (
+      this.state.classcipePanMode &&
       gesture.pointers.size === 2 &&
       gesture.lastCenter &&
       initialScale &&
@@ -2846,11 +2946,8 @@ class App extends React.Component<AppProps, AppState> {
       const deltaY = center.y - gesture.lastCenter.y;
       gesture.lastCenter = center;
 
-      const distance = getDistance(Array.from(gesture.pointers.values()));
-      const scaleFactor =
-        this.state.activeTool.type === "freedraw" && this.state.penMode
-          ? 1
-          : distance / gesture.initialDistance;
+      // Classcipe: two fingers pan the board but never zoom it
+      const scaleFactor = 1;
 
       const nextZoom = scaleFactor
         ? getNormalizedZoom(initialScale * scaleFactor)
@@ -2881,7 +2978,12 @@ class App extends React.Component<AppProps, AppState> {
           null;
     }
 
-    if (isHoldingSpace || isPanning || isDraggingScrollBar) {
+    if (
+      isHoldingSpace ||
+      isPanning ||
+      isDraggingScrollBar ||
+      this.state.classcipePanMode
+    ) {
       return;
     }
 
@@ -3354,16 +3456,8 @@ class App extends React.Component<AppProps, AppState> {
     this.maybeOpenContextMenuAfterPointerDownOnTouchDevices(event);
     this.maybeCleanupAfterMissingPointerUp(event);
 
-    //fires only once, if pen is detected, penMode is enabled
-    //the user can disable this by toggling the penMode button
-    if (!this.state.penDetected && event.pointerType === "pen") {
-      this.setState((prevState) => {
-        return {
-          penMode: true,
-          penDetected: true,
-        };
-      });
-    }
+    // Classcipe: Excalidraw normally switches to "pen mode" (only the stylus draws)
+    // the first time an Apple Pencil is used. We keep finger drawing on instead.
 
     if (
       !this.device.isTouchScreen &&
@@ -3417,12 +3511,8 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
-    const allowOnPointerDown =
-      !this.state.penMode ||
-      event.pointerType !== "touch" ||
-      this.state.activeTool.type === "selection" ||
-      this.state.activeTool.type === "text" ||
-      this.state.activeTool.type === "image";
+    // Classcipe: fingers always draw, so pen mode never blocks touch input
+    const allowOnPointerDown = true;
 
     if (!allowOnPointerDown) {
       return;
@@ -3579,11 +3669,15 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPanUsingWheelOrSpaceDrag = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ): boolean => {
+    // Classcipe: the board only moves while the hand button is on (any drag pans);
+    // middle-button and space-drag panning are off otherwise
     if (
       !(
         gesture.pointers.size <= 1 &&
-        (event.button === POINTER_BUTTON.WHEEL ||
-          (event.button === POINTER_BUTTON.MAIN && isHoldingSpace) ||
+        ((this.state.classcipePanMode &&
+          (event.button === POINTER_BUTTON.MAIN ||
+            event.button === POINTER_BUTTON.TOUCH ||
+            event.button === POINTER_BUTTON.WHEEL)) ||
           this.state.viewModeEnabled)
       ) ||
       isTextElement(this.state.editingElement)
@@ -3648,7 +3742,7 @@ class App extends React.Component<AppProps, AppState> {
         lastPointerUp = null;
         isPanning = false;
         if (!isHoldingSpace) {
-          if (this.state.viewModeEnabled) {
+          if (this.state.viewModeEnabled || this.state.classcipePanMode) {
             setCursor(this.canvas, CURSOR_TYPE.GRAB);
           } else {
             setCursorForShape(this.canvas, this.state);
@@ -5830,6 +5924,11 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private handleAppOnDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    // Classcipe: no dropping files into a watch-only board
+    if (this.state.classcipeReadOnly) {
+      event.preventDefault();
+      return;
+    }
     // must be retrieved first, in the same frame
     const { file, fileHandle } = await getFileFromEvent(event);
 
@@ -6198,58 +6297,16 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private handleWheel = withBatchedUpdates((event: WheelEvent) => {
-    event.preventDefault();
-    if (isPanning) {
-      return;
-    }
-
-    const { deltaX, deltaY } = event;
-    // note that event.ctrlKey is necessary to handle pinch zooming
+    // Classcipe: the wheel never moves or zooms the board (even with the hand
+    // button on — only dragging moves it). It scrolls the page around the iframe.
     if (event.metaKey || event.ctrlKey) {
-      const sign = Math.sign(deltaY);
-      const MAX_STEP = ZOOM_STEP * 100;
-      const absDelta = Math.abs(deltaY);
-      let delta = deltaY;
-      if (absDelta > MAX_STEP) {
-        delta = MAX_STEP * sign;
-      }
-
-      let newZoom = this.state.zoom.value - delta / 100;
-      // increase zoom steps the more zoomed-in we are (applies to >100% only)
-      newZoom +=
-        Math.log10(Math.max(1, this.state.zoom.value)) *
-        -sign *
-        // reduced amplification for small deltas (small movements on a trackpad)
-        Math.min(1, absDelta / 20);
-
-      this.setState((state) => ({
-        ...getStateForZoom(
-          {
-            viewportX: cursorX,
-            viewportY: cursorY,
-            nextZoom: getNormalizedZoom(newZoom),
-          },
-          state,
-        ),
-        shouldCacheIgnoreZoom: true,
-      }));
-      this.resetShouldCacheIgnoreZoomDebounced();
+      event.preventDefault(); // no zoom (incl. trackpad pinch)
       return;
     }
-
-    // scroll horizontally when shift pressed
-    if (event.shiftKey) {
-      this.setState(({ zoom, scrollX }) => ({
-        // on Mac, shift+wheel tends to result in deltaX
-        scrollX: scrollX - (deltaY || deltaX) / zoom.value,
-      }));
-      return;
+    if (forwardWheelToParentPage(event.deltaX, event.deltaY)) {
+      event.preventDefault();
     }
-
-    this.setState(({ zoom, scrollX, scrollY }) => ({
-      scrollX: scrollX - deltaX / zoom.value,
-      scrollY: scrollY - deltaY / zoom.value,
-    }));
+    // otherwise (no same-origin parent) let the browser scroll the page natively
   });
 
   private getTextWysiwygSnappedToCenterPosition(

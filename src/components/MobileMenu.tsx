@@ -13,10 +13,9 @@ import { SelectedShapeActions, ShapesSwitcher } from "./Actions";
 import { Section } from "./Section";
 import CollabButton from "./CollabButton";
 import { SCROLLBAR_WIDTH, SCROLLBAR_MARGIN } from "../scene/scrollbars";
-import { LockButton } from "./LockButton";
 import { UserList } from "./UserList";
 import { LibraryButton } from "./LibraryButton";
-import { PenModeButton } from "./PenModeButton";
+import { ClasscipeTools } from "./ClasscipeTools";
 import { Stats } from "./Stats";
 import { actionToggleStats } from "../actions";
 import { Separator } from "./MenuUtils";
@@ -108,21 +107,9 @@ export const MobileMenu = ({
                   </Stack.Row>
                 </Island>
                 {renderTopRightUI && renderTopRightUI(true, appState)}
+                <ClasscipeTools appState={appState} setAppState={setAppState} />
                 <div className="mobile-misc-tools-container">
-                  <PenModeButton
-                    checked={appState.penMode}
-                    onChange={onPenModeToggle}
-                    title={t("toolBar.penMode")}
-                    isMobile
-                    penDetected={appState.penDetected}
-                    // penDetected={true}
-                  />
-                  <LockButton
-                    checked={appState.activeTool.locked}
-                    onChange={onLockToggle}
-                    title={t("toolBar.lock")}
-                    isMobile
-                  />
+                  {/* Classcipe: no pen-mode toggle or tool lock */}
                   {!appState.viewModeEnabled && (
                     <LibraryButton
                       appState={appState}
@@ -157,7 +144,6 @@ export const MobileMenu = ({
     return (
       <div className="App-toolbar-content">
         {actionManager.renderAction("toggleCanvasMenu")}
-        {actionManager.renderAction("toggleEditMenu")}
         {actionManager.renderAction("undo")}
         {actionManager.renderAction("redo")}
         {actionManager.renderAction(
@@ -260,7 +246,8 @@ export const MobileMenu = ({
                 </Stack.Col>
               </div>
             </Section>
-          ) : appState.openMenu === "shape" &&
+          ) : false &&
+            appState.openMenu === "shape" &&
             !appState.viewModeEnabled &&
             showSelectedShapeActions(appState, elements) ? (
             <Section className="App-mobile-menu" heading="selectedShapeActions">

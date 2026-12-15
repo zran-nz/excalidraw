@@ -128,6 +128,10 @@ export type AppState = {
       };
   penMode: boolean;
   penDetected: boolean;
+  /** Classcipe: hand button on — dragging moves the board (otherwise the board stays fixed) */
+  classcipePanMode: boolean;
+  /** Classcipe: watch-only board (no tools, menus, shortcuts or input). Set by the parent page via postMessage. */
+  classcipeReadOnly: boolean;
   exportBackground: boolean;
   exportEmbedScene: boolean;
   exportWithDarkMode: boolean;

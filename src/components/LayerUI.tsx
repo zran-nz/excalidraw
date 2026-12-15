@@ -3,7 +3,7 @@ import React from "react";
 import { ActionManager } from "../actions/manager";
 import { CLASSES, LIBRARY_SIDEBAR_WIDTH } from "../constants";
 import { exportCanvas } from "../data";
-import { isTextElement, showSelectedShapeActions } from "../element";
+import { isTextElement } from "../element";
 import { NonDeletedExcalidrawElement } from "../element/types";
 import { Language, t } from "../i18n";
 import { calculateScrollCenter } from "../scene";
@@ -24,7 +24,6 @@ import { FixedSideContainer } from "./FixedSideContainer";
 import { HintViewer } from "./HintViewer";
 import { Island } from "./Island";
 import { LoadingMessage } from "./LoadingMessage";
-import { LockButton } from "./LockButton";
 import { MobileMenu } from "./MobileMenu";
 import { PasteChartDialog } from "./PasteChartDialog";
 import { Section } from "./Section";
@@ -39,7 +38,7 @@ import { LibraryMenu } from "./LibraryMenu";
 
 import "./LayerUI.scss";
 import "./Toolbar.scss";
-import { PenModeButton } from "./PenModeButton";
+import { ClasscipeTools } from "./ClasscipeTools";
 import { trackEvent } from "../analytics";
 import { isMenuOpenAtom, useDevice } from "../components/App";
 import { Stats } from "./Stats";
@@ -307,10 +306,9 @@ const LayerUI = ({
   );
 
   const renderFixedSideContainer = () => {
-    const shouldRenderSelectedShapeActions = showSelectedShapeActions(
-      appState,
-      elements,
-    );
+    // Classcipe: the left properties panel (stroke, background, fill, width,
+    // opacity, layers) is never shown; pen style is set from ClasscipeTools
+    const shouldRenderSelectedShapeActions = false;
 
     return (
       <FixedSideContainer side="top">
@@ -363,21 +361,7 @@ const LayerUI = ({
                         />
                         {heading}
                         <Stack.Row gap={1}>
-                          <PenModeButton
-                            zenModeEnabled={appState.zenModeEnabled}
-                            checked={appState.penMode}
-                            onChange={onPenModeToggle}
-                            title={t("toolBar.penMode")}
-                            penDetected={appState.penDetected}
-                          />
-                          <LockButton
-                            zenModeEnabled={appState.zenModeEnabled}
-                            checked={appState.activeTool.locked}
-                            onChange={() => onLockToggle()}
-                            title={t("toolBar.lock")}
-                          />
-                          <div className="App-toolbar__divider"></div>
-
+                          {/* Classcipe: no pen-mode toggle, tool lock or divider */}
                           <ShapesSwitcher
                             appState={appState}
                             canvas={canvas}
@@ -394,6 +378,10 @@ const LayerUI = ({
                         })} */}
                         </Stack.Row>
                       </Island>
+                      <ClasscipeTools
+                        appState={appState}
+                        setAppState={setAppState}
+                      />
                     </Stack.Row>
                   </Stack.Col>
                 </div>

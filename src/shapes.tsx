@@ -85,8 +85,25 @@ export const SHAPES = [
   },
 ] as const;
 
+// Classcipe: tools not offered on our whiteboards (no toolbar button, no keyboard shortcut)
+export const CLASSCIPE_HIDDEN_TOOLS: readonly string[] = [
+  "rectangle",
+  "diamond",
+  "ellipse",
+];
+
+// Classcipe: tools the pen colour/size button applies to
+export const CLASSCIPE_PEN_STYLE_TOOLS: readonly string[] = [
+  "freedraw",
+  "arrow",
+  "line",
+];
+
 export const findShapeByKey = (key: string) => {
   const shape = SHAPES.find((shape, index) => {
+    if (CLASSCIPE_HIDDEN_TOOLS.includes(shape.value)) {
+      return false;
+    }
     return (
       (shape.numericKey != null && key === shape.numericKey.toString()) ||
       (shape.key &&

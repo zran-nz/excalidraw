@@ -470,7 +470,12 @@ const ExcalidrawWrapper = () => {
       }
 
       if (elements || appState) {
-        if (appState) {
+        // Classcipe: a message that only toggles read-only keeps the remembered app state
+        const onlyReadOnly =
+          appState &&
+          Object.keys(appState).length === 1 &&
+          "classcipeReadOnly" in appState;
+        if (appState && !onlyReadOnly) {
           window.LastAppState = appState;
         }
         excalidrawAPI.updateScene({ elements, appState });
@@ -534,6 +539,11 @@ const ExcalidrawWrapper = () => {
   }, [theme]);
   // disable move
   const onScrollChange = (x: any, y: any) => {
+    // Classcipe: while the hand button is on the board may be dragged anywhere,
+    // and it stays where it was left afterwards
+    if (excalidrawAPI?.getAppState().classcipePanMode) {
+      return;
+    }
     excalidrawAPI?.updateScene({
       appState: {
         ...window.LastAppState,
